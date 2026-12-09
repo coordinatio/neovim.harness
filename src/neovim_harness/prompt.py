@@ -59,6 +59,15 @@ class KDialogPrompt:
         logger.error("Failed to show the error dialog.\n%s", _stderr(completed))
 
 
+class TerminalPrompt:
+    def ask(self, text: str) -> str | None:
+        try:
+            return input(f"{text}\nSession name: ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return None
+
+
 def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,

@@ -41,7 +41,34 @@ def _picker(driver: Path) -> list[str]:
 
 
 @pytest.mark.skipif(_NVIM is None, reason="nvim is not on PATH")
-def test_picker_writes_the_highlighted_row(tmp_path: Path) -> None:
+def test_picker_exits_when_there_is_no_room_for_its_windows(tmp_path: Path) -> None:
+    catalog = tmp_path / "catalog.json"
+    choice = tmp_path / "choice"
+    driver = tmp_path / "driver.lua"
+    catalog.write_text(
+        '[{"directory":"/sessions/doc-261005141803"}]', encoding="utf-8"
+    )
+    driver.write_text("vim.o.lines = 4\nvim.o.columns = 80\n", encoding="utf-8")
+    env = os.environ.copy()
+    env["NEOVIM_HARNESS_CATALOG"] = str(catalog)
+    env["NEOVIM_HARNESS_CHOICE"] = str(choice)
+
+    completed = _RUN(
+        _picker(driver),
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=15,
+    )
+
+    assert completed.returncode == 1, completed.stderr
+    assert not choice.exists()
+
+
+@pytest.mark.skipif(_NVIM is None, reason="nvim is not on PATH")
+@pytest.mark.parametrize("rows", [5, 6, 7, 24])
+def test_picker_writes_the_highlighted_row(tmp_path: Path, rows: int) -> None:
     catalog = tmp_path / "catalog.json"
     choice = tmp_path / "choice"
     catalog.write_text(
@@ -71,6 +98,7 @@ def test_picker_writes_the_highlighted_row(tmp_path: Path) -> None:
     )
     driver = tmp_path / "driver.lua"
     driver.write_text(
+        f"vim.o.lines = {rows}\nvim.o.columns = 80\n"
         """
 vim.api.nvim_create_autocmd("VimEnter", {
   callback = function()
@@ -94,6 +122,19 @@ vim.api.nvim_create_autocmd("VimEnter", {
       if list_win == nil or preview_win == nil or prompt_win == nil then
         vim.cmd("cq 1")
         return
+      end
+      for _, win in ipairs({ list_win, preview_win, prompt_win }) do
+        if vim.fn.getwininfo(win)[1].height < 1 then
+          vim.cmd("cq 1")
+          return
+        end
+      end
+      if vim.fn.exists("+winbar") == 1 then
+        local label = vim.wo[prompt_win].winbar
+        if vim.fn.strdisplaywidth(label) > vim.api.nvim_win_get_width(prompt_win) then
+          vim.cmd("cq 1")
+          return
+        end
       end
       local prompt_buf = vim.api.nvim_win_get_buf(prompt_win)
       local function shown_lines()
@@ -139,6 +180,59 @@ vim.api.nvim_create_autocmd("VimEnter", {
     )
     assert completed.returncode == 0, completed.stderr
     assert choice.read_text(encoding="utf-8") == "/sessions/doc-261006090000--Fix-login"
+
+
+@pytest.mark.skipif(_NVIM is None, reason="nvim is not on PATH")
+@pytest.mark.parametrize(
+    ("keys", "selected"),
+    [
+        ("Match<CR>", "doc-261209090002--Match-first"),
+        ("Match<Down><CR>", "doc-261209090001--Match-second"),
+    ],
+)
+def test_picker_uses_pending_filter_input(
+    tmp_path: Path, keys: str, selected: str
+) -> None:
+    catalog = tmp_path / "catalog.json"
+    choice = tmp_path / "choice"
+    names = [
+        "doc-261209090003--Unrelated",
+        "doc-261209090002--Match-first",
+        "doc-261209090001--Match-second",
+    ]
+    catalog.write_text(
+        json.dumps([{"directory": f"/sessions/{name}"} for name in names]),
+        encoding="utf-8",
+    )
+    driver = tmp_path / "driver.lua"
+    driver.write_text(
+        f"""
+vim.api.nvim_create_autocmd("VimEnter", {{
+  callback = function()
+    vim.defer_fn(function()
+      vim.api.nvim_input("{keys}")
+      vim.defer_fn(function() vim.cmd("cq! 1") end, 1000)
+    end, 50)
+  end,
+}})
+""",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    env["NEOVIM_HARNESS_CATALOG"] = str(catalog)
+    env["NEOVIM_HARNESS_CHOICE"] = str(choice)
+
+    completed = _RUN(
+        _picker(driver),
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=15,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert choice.read_text(encoding="utf-8") == f"/sessions/{selected}"
 
 
 @pytest.mark.skipif(_NVIM is None, reason="nvim is not on PATH")

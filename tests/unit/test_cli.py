@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import runpy
+import subprocess
 import sys
 from pathlib import Path
 
@@ -74,6 +75,7 @@ class FakeMarkdown:
 def runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, object]:
     clipboard = FakeClipboard()
     editor = FakeEditor()
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     monkeypatch.setattr("neovim_harness.cli.collect_failures", lambda: [])
     monkeypatch.setattr(
         "neovim_harness.sessions.sessions_root",
@@ -105,6 +107,8 @@ def test_help_lists_the_flags(capsys: pytest.CaptureFixture[str]) -> None:
         "--resume",
         "--check-environment",
         "--verbose",
+        "--console",
+        "--gui",
         "--clipboard-to-markdown",
         "--markdown-to-clipboard",
     ):
@@ -129,13 +133,95 @@ def test_mode_flags_are_mutually_exclusive(argv: list[str]) -> None:
     assert caught.value.code == 2
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["-s", "--console", "--gui"],
+        ["--console"],
+        ["-p", "--console"],
+        ["-m", "--gui"],
+        ["--clipboard-to-markdown", "--gui"],
+    ],
+)
+def test_backend_flags_only_select_one_backend_for_sessions(argv: list[str]) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(argv)
+    assert caught.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("argv", "stdin_tty", "stdout_tty", "mode", "console"),
+    [
+        (["-s"], True, True, "new-session", True),
+        (["-r"], True, True, "resume-session", True),
+        (["-s"], False, True, "new-session", False),
+        (["-r"], True, False, "resume-session", False),
+        (["-s", "--gui"], True, True, "new-session", False),
+        (["-r", "--console"], True, True, "resume-session", True),
+        (["-p"], True, True, "edit-plain", False),
+    ],
+)
+def test_editor_startup_checks_and_launch_use_the_same_backend(
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    stdin_tty: bool,
+    stdout_tty: bool,
+    mode: str,
+    console: bool,
+) -> None:
+    checks: list[bool] = []
+    launches: list[tuple[str, bool]] = []
+
+    def check(use_console: bool) -> list[RequirementFailure]:
+        checks.append(use_console)
+        return []
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: stdin_tty)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: stdout_tty)
+    monkeypatch.setattr("neovim_harness.cli.collect_failures", lambda: check(False))
+    monkeypatch.setattr("neovim_harness.cli.collect_terminal_failures", lambda: check(True))
+    monkeypatch.setattr(
+        "neovim_harness.cli._run",
+        lambda mode_name, *, console: launches.append((mode_name, console)),
+    )
+
+    main(argv)
+
+    assert checks == [console]
+    assert launches == [(mode, console)]
+
+
+@pytest.mark.parametrize(("stdin_tty", "stdout_tty"), [(False, True), (True, False)])
+def test_console_requires_two_terminal_streams(
+    runtime: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    stdin_tty: bool,
+    stdout_tty: bool,
+) -> None:
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: stdin_tty)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: stdout_tty)
+    with pytest.raises(SystemExit) as caught:
+        main(["-s", "--console"])
+    assert caught.value.code == 1
+    assert capsys.readouterr().err == (
+        "--console requires a terminal on both stdin and stdout.\n"
+    )
+    root = runtime["root"]
+    assert isinstance(root, Path)
+    assert list(root.iterdir()) == []
+
+
+@pytest.mark.parametrize("argv", [["-m"], ["-s", "--console"]])
 def test_check_environment_prints_success_and_does_not_open_the_editor(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    argv: list[str],
 ) -> None:
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     monkeypatch.setattr("neovim_harness.cli.collect_failures", lambda: [])
     with pytest.raises(SystemExit) as caught:
-        main(["-m", "--check-environment"])
+        main([*argv, "--check-environment"])
     assert caught.value.code == 0
     assert capsys.readouterr().out == f"{SUCCESS_TEXT}\n"
 
@@ -280,6 +366,104 @@ def test_named_session_does_not_use_the_clipboard(
     assert created[0].parent == root
     assert created[0].name.endswith("--Fix-login")
     assert not any(path.suffix == ".md" for path in created[0].iterdir())
+
+
+def test_terminal_named_session_only_constructs_terminal_dependencies(
+    runtime: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = runtime["root"]
+    assert isinstance(root, Path)
+    terminal = FakeEditor()
+    scripts: list[Path] = []
+
+    def terminal_editor(rename_lua: Path, resume_lua: Path) -> FakeEditor:
+        scripts.extend([rename_lua, resume_lua])
+        return terminal
+
+    def refuse(*args: object) -> None:
+        raise AssertionError("GUI or clipboard dependency was used")
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr("neovim_harness.cli.collect_terminal_failures", lambda: [])
+    monkeypatch.setattr("neovim_harness.assets.ConversionAssets.load", refuse)
+    monkeypatch.setattr("neovim_harness.clipboard.WaylandClipboard", refuse)
+    monkeypatch.setattr("neovim_harness.editor.NeovideEditor", refuse)
+    monkeypatch.setattr("neovim_harness.prompt.KDialogPrompt", refuse)
+    monkeypatch.setattr("neovim_harness.editor.TerminalEditor", terminal_editor)
+    monkeypatch.setattr(
+        "neovim_harness.prompt.TerminalPrompt.ask",
+        lambda self, text: "Fix login",
+    )
+    monkeypatch.setattr(
+        "neovim_harness.repository.GitRepository.init",
+        lambda self, directory: (directory / ".git").mkdir(),
+    )
+
+    main(["-s"])
+
+    assert [path.name for path in scripts] == ["rename.lua", "resume.lua"]
+    assert terminal.commands == [["+start"]]
+    assert terminal.files == [None]
+    (directory,) = terminal.directories
+    assert directory.parent == root
+    assert directory.name.endswith("--Fix-login")
+    assert (directory / ".git").is_dir()
+
+
+def test_nonzero_terminal_editor_exit_discards_the_rename_request(
+    runtime: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    root = runtime["root"]
+    assert isinstance(root, Path)
+    requests: list[Path] = []
+
+    def fail_editor(
+        command: list[str], *, env: dict[str, str], **kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        request = Path(env["NEOVIM_HARNESS_RENAME_FILE"])
+        requests.append(request)
+        request.write_text("Renamed session", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 42)
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr("neovim_harness.cli.collect_terminal_failures", lambda: [])
+    monkeypatch.setattr(
+        "neovim_harness.prompt.TerminalPrompt.ask", lambda self, text: "Original session"
+    )
+    monkeypatch.setattr(
+        "neovim_harness.repository.GitRepository.init",
+        lambda self, directory: (directory / ".git").mkdir(),
+    )
+    monkeypatch.setattr("neovim_harness.editor.subprocess.run", fail_editor)
+
+    with pytest.raises(SystemExit) as failed:
+        main(["-s", "--console"])
+
+    assert failed.value.code == 1
+    assert "Neovim exited with status 42." in caplog.text
+    (request,) = requests
+    assert not request.parent.exists()
+    (directory,) = root.iterdir()
+    assert directory.name.endswith("--Original-session")
+
+
+def test_terminal_resume_without_sessions_reports_once(
+    runtime: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr("neovim_harness.cli.collect_terminal_failures", lambda: [])
+    with pytest.raises(SystemExit) as caught:
+        main(["-r", "--console"])
+    assert caught.value.code == 0
+    assert capsys.readouterr() == ("No sessions to resume.\n", "")
 
 
 def test_canceling_the_name_creates_nothing(

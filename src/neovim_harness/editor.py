@@ -1,4 +1,4 @@
-"""Blocking Neovide launch. Standard streams stay detached."""
+"""Blocking editor launches and the session picker."""
 
 from __future__ import annotations
 
@@ -41,7 +41,12 @@ class Editor(Protocol):
     def pick(self, catalog_path: Path, choice_path: Path) -> int: ...
 
 
-class NeovideEditor:
+class _SessionEditor:
+    _picker_prefix: tuple[str, ...]
+    _missing_executable: str
+    _stream: int | None
+    _check_open_status = False
+
     def __init__(self, rename_lua: Path, resume_lua: Path) -> None:
         self._rename_lua = rename_lua
         self._resume_lua = resume_lua
@@ -53,32 +58,21 @@ class NeovideEditor:
         file_path: Path | None,
         rename_request: Path,
     ) -> None:
-        command = ["neovide", "--no-fork"]
-        if file_path is not None:
-            command.append(str(file_path))
-        command.extend(
-            [
-                "--",
-                *ex_commands,
-                "-c",
-                _SESSION_TITLE,
-                "-c",
-                _lua_dofile(self._rename_lua),
-            ]
-        )
+        options = [*ex_commands, "-c", _SESSION_TITLE, "-c", _lua_dofile(self._rename_lua)]
         target = file_path if file_path is not None else directory
         logger.info("Opening editor: %s", target)
-        self._run(
-            command,
+        status = self._run(
+            self._open_command(options, file_path),
             directory,
             _child_environ({"NEOVIM_HARNESS_RENAME_FILE": str(rename_request)}),
         )
+        if self._check_open_status and status != 0:
+            logger.error("Neovim exited with status %d.", status)
+            sys.exit(1)
 
     def pick(self, catalog_path: Path, choice_path: Path) -> int:
         command = [
-            "neovide",
-            "--no-fork",
-            "--",
+            *self._picker_prefix,
             "--noplugin",
             "-i",
             "NONE",
@@ -99,6 +93,9 @@ class NeovideEditor:
             ),
         )
 
+    def _open_command(self, options: Sequence[str], file_path: Path | None) -> list[str]:
+        raise NotImplementedError
+
     def _run(self, command: Sequence[str], cwd: Path, environ: Mapping[str, str]) -> int:
         if not cwd.exists():
             _missing_session_directory()
@@ -108,21 +105,46 @@ class NeovideEditor:
                 check=False,
                 cwd=cwd,
                 env=dict(environ),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdin=self._stream,
+                stdout=self._stream,
+                stderr=self._stream,
             )
         except FileNotFoundError:
             if not cwd.exists():
                 _missing_session_directory()
-            logger.error(
-                "Neovide executable not found. Is it installed and in your PATH?"
-            )
+            logger.error(self._missing_executable)
             sys.exit(1)
         except Exception as exc:
             logger.error("Failed to launch editor: %s", exc)
             sys.exit(1)
         return completed.returncode
+
+
+class NeovideEditor(_SessionEditor):
+    _picker_prefix = ("neovide", "--no-fork", "--")
+    _missing_executable = (
+        "Neovide executable not found. Is it installed and in your PATH?"
+    )
+    _stream = subprocess.DEVNULL
+
+    def _open_command(self, options: Sequence[str], file_path: Path | None) -> list[str]:
+        command = ["neovide", "--no-fork"]
+        if file_path is not None:
+            command.append(str(file_path))
+        return [*command, "--", *options]
+
+
+class TerminalEditor(_SessionEditor):
+    _picker_prefix = ("nvim",)
+    _missing_executable = "The nvim command is not on PATH."
+    _stream = None
+    _check_open_status = True
+
+    def _open_command(self, options: Sequence[str], file_path: Path | None) -> list[str]:
+        command = ["nvim", *options]
+        if file_path is not None:
+            command.extend(["--", str(file_path)])
+        return command
 
 
 def _missing_session_directory() -> NoReturn:
@@ -131,7 +153,7 @@ def _missing_session_directory() -> NoReturn:
 
 
 def _child_environ(updates: Mapping[str, str]) -> dict[str, str]:
-    """Environment for a Neovide child. Launch overrides stay in the parent."""
+    """Editor environment. Launch overrides stay in the parent."""
     environ = without_git_location(updates)
     for key in _NEOVIDE_LAUNCH:
         environ.pop(key, None)

@@ -1,4 +1,4 @@
-"""Resolve package-data paths that Pandoc and Neovide can open."""
+"""Resolve package-data paths that Pandoc and the editors can open."""
 
 from __future__ import annotations
 
@@ -29,6 +29,29 @@ class ConversionAssets:
         )
 
 
+class EditorAssets:
+    """The session scripts. Resource files stay open while this lives."""
+
+    def __init__(
+        self,
+        rename_lua: Path,
+        resume_lua: Path,
+        _open_resources: list[object],
+    ) -> None:
+        self.rename_lua = rename_lua
+        self.resume_lua = resume_lua
+        self._open_resources = _open_resources
+
+    @classmethod
+    def load(cls) -> EditorAssets:
+        open_resources: list[object] = []
+        return cls(
+            _as_path("rename.lua", open_resources),
+            _as_path("resume.lua", open_resources),
+            open_resources,
+        )
+
+
 class AssetPaths:
     def __init__(
         self,
@@ -46,13 +69,14 @@ class AssetPaths:
 
     @classmethod
     def load(cls) -> AssetPaths:
-        open_resources: list[object] = []
+        conversion = ConversionAssets.load()
+        editor = EditorAssets.load()
         return cls(
-            _as_path("backics.lua", open_resources),
-            _as_path("github-pandoc.css", open_resources),
-            _as_path("rename.lua", open_resources),
-            _as_path("resume.lua", open_resources),
-            open_resources,
+            conversion.lua_filter,
+            conversion.stylesheet,
+            editor.rename_lua,
+            editor.resume_lua,
+            conversion._open_resources + editor._open_resources,
         )
 
 

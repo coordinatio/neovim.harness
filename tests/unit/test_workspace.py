@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import logging
+import runpy
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
+from neovim_harness import workspace as workspace_module
 from neovim_harness.modes import NamedSession, ResumeSession
 from neovim_harness.repository import GitInitError
 from neovim_harness.sessions import SessionStore, _rename_exclusive
@@ -18,6 +20,17 @@ from neovim_harness.workspace import (
 )
 
 _WHEN = datetime(2026, 10, 5, 14, 18, 3)
+
+
+def test_workspace_import_does_not_construct_a_gui_notifier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse() -> None:
+        pytest.fail("Importing the workspace constructed a GUI notifier")
+
+    monkeypatch.setattr("neovim_harness.prompt.KDialogPrompt", refuse)
+    assert workspace_module.__file__ is not None
+    runpy.run_path(workspace_module.__file__)
 
 
 class _Prompt:

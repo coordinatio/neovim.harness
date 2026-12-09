@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from neovim_harness.prompt import KDialogPrompt, NamePrompt, ShowsError
+from neovim_harness.prompt import NamePrompt, ShowsError
 from neovim_harness.repository import GitInitError, InitializesGit
 from neovim_harness.sessions import (
     SessionStore,
@@ -52,6 +52,11 @@ class SessionPicker(Protocol):
     def pick(self, catalog_path: Path, choice_path: Path) -> int: ...
 
 
+def _show_error(notifier: ShowsError | None, message: str) -> None:
+    if notifier is not None:
+        notifier.error(message)
+
+
 class ClipboardSessionSource:
     def __init__(self, sessions: SessionStore) -> None:
         self._sessions = sessions
@@ -77,7 +82,7 @@ class NamedSessionSource:
         self._sessions = sessions
         self._prompt = prompt
         self._git = git
-        self._notifier = notifier if notifier is not None else KDialogPrompt()
+        self._notifier = notifier
 
     def open(self) -> Workspace:
         text = _NAME_PROMPT
@@ -93,7 +98,7 @@ class NamedSessionSource:
         try:
             self._git.init(directory)
         except GitInitError as exc:
-            self._notifier.error(str(exc))
+            _show_error(self._notifier, str(exc))
             _discard_failed_session(directory)
             raise SystemExit(1) from exc
         return Workspace(
@@ -113,13 +118,13 @@ class ResumeSessionSource:
     ) -> None:
         self._sessions = sessions
         self._picker = picker
-        self._notifier = notifier if notifier is not None else KDialogPrompt()
+        self._notifier = notifier
 
     def open(self) -> Workspace:
         entries = self._sessions.catalog()
         if not entries:
             print(_NO_SESSIONS)
-            self._notifier.error(_NO_SESSIONS)
+            _show_error(self._notifier, _NO_SESSIONS)
             raise SystemExit(0)
         with tempfile.TemporaryDirectory(prefix="neovim-harness-") as temporary:
             root = Path(temporary)
@@ -157,7 +162,7 @@ class ResumeSessionSource:
 
     def _reject(self, message: str) -> None:
         logger.error(message)
-        self._notifier.error(message)
+        _show_error(self._notifier, message)
         raise SystemExit(1)
 
 
@@ -170,7 +175,7 @@ class SessionLifecycle:
     ) -> None:
         self._sessions = sessions
         self._git = git
-        self._notifier = notifier if notifier is not None else KDialogPrompt()
+        self._notifier = notifier
 
     def relocate(self, workspace: Workspace) -> Workspace | None:
         raw = consume_rename_request(workspace.rename_request)
@@ -193,19 +198,19 @@ class SessionLifecycle:
             if surviving is not None:
                 message = _unrestored_directory_message(surviving)
                 logger.error("%s: %s", message, exc)
-                self._notifier.error(message)
+                _show_error(self._notifier, message)
                 return _reopen(workspace, surviving)
             if isinstance(exc, ValueError):
                 self._report(_rename_failure_message(exc))
             else:
                 logger.error("%s: %s", _CANNOT_RENAME, exc)
-                self._notifier.error(_CANNOT_RENAME)
+                _show_error(self._notifier, _CANNOT_RENAME)
             return _reopen(workspace)
         if not (directory / ".git").exists():
             try:
                 self._git.init(directory)
             except GitInitError as exc:
-                self._notifier.error(str(exc))
+                _show_error(self._notifier, str(exc))
         return Workspace(
             directory=directory,
             file=_file_after_rename(workspace, directory, had_document),
@@ -215,7 +220,7 @@ class SessionLifecycle:
 
     def _report(self, message: str) -> None:
         logger.error(message)
-        self._notifier.error(message)
+        _show_error(self._notifier, message)
 
 
 def _rename_failure_message(exc: ValueError) -> str:

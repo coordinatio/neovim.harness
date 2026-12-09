@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from neovim_harness.prompt import KDialogPrompt
+from neovim_harness.prompt import KDialogPrompt, TerminalPrompt
 
 
 def _completed(
@@ -149,3 +149,25 @@ def test_error_dialog_logs_stderr_and_returns(
     KDialogPrompt().error("No sessions to resume.")
     assert "Failed to show the error dialog." in caplog.text
     assert "cannot open display" in caplog.text
+
+
+def test_terminal_prompt_returns_the_entered_title(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def read(prompt: str) -> str:
+        assert prompt == "Name this session\nSession name: "
+        return "Fix login"
+
+    monkeypatch.setattr("builtins.input", read)
+    assert TerminalPrompt().ask("Name this session") == "Fix login"
+
+
+@pytest.mark.parametrize("interruption", [EOFError, KeyboardInterrupt])
+def test_terminal_prompt_cancel_returns_none(
+    monkeypatch: pytest.MonkeyPatch, interruption: type[BaseException]
+) -> None:
+    def interrupted(prompt: str) -> str:
+        raise interruption
+
+    monkeypatch.setattr("builtins.input", interrupted)
+    assert TerminalPrompt().ask("Name this session") is None

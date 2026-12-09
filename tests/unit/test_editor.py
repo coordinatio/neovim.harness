@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from neovim_harness.editor import NeovideEditor
+from neovim_harness.editor import NeovideEditor, TerminalEditor
 
 
 def _file(tmp_path: Path) -> Path:
@@ -201,6 +201,84 @@ def test_picker_uses_the_resume_script_and_returns_the_code(
     assert "Opening session list." in caplog.text
 
 
+@pytest.mark.parametrize("with_file", [False, True])
+def test_terminal_launch_uses_nvim_with_inherited_streams(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    with_file: bool,
+) -> None:
+    file = _file(tmp_path)
+    rename = tmp_path / "rename.lua"
+    request = tmp_path / "rename-request"
+    monkeypatch.setenv("GIT_DIR", "/elsewhere")
+    monkeypatch.setenv("NEOVIDE_CHDIR", "/elsewhere")
+    monkeypatch.setenv("TERM", "xterm-256color")
+
+    def fake_run(
+        command: list[str], **kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        assert command == [
+            "nvim",
+            "+start",
+            "-c",
+            _session_title(),
+            "-c",
+            _dofile(rename),
+            *(["--", str(file)] if with_file else []),
+        ]
+        assert kwargs["cwd"] == file.parent
+        assert kwargs.get("stdin") is None
+        assert kwargs.get("stdout") is None
+        assert kwargs.get("stderr") is None
+        assert kwargs["check"] is False
+        environ = kwargs["env"]
+        assert isinstance(environ, dict)
+        assert environ["NEOVIM_HARNESS_RENAME_FILE"] == str(request)
+        assert environ["TERM"] == "xterm-256color"
+        assert "GIT_DIR" not in environ
+        assert "NEOVIDE_CHDIR" not in environ
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr("neovim_harness.editor.subprocess.run", fake_run)
+    editor = TerminalEditor(rename, tmp_path / "resume.lua")
+    editor.open(file.parent, ["+start"], file if with_file else None, request)
+
+
+def test_terminal_picker_uses_the_resume_script_and_inherited_streams(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resume = tmp_path / "resume.lua"
+    catalog = tmp_path / "catalog.json"
+    choice = tmp_path / "choice"
+
+    def fake_run(
+        command: list[str], **kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        assert command == [
+            "nvim",
+            "--noplugin",
+            "-i",
+            "NONE",
+            "-u",
+            "NONE",
+            "-c",
+            _dofile(resume),
+        ]
+        assert kwargs["cwd"] == tmp_path
+        assert kwargs.get("stdin") is None
+        assert kwargs.get("stdout") is None
+        assert kwargs.get("stderr") is None
+        environ = kwargs["env"]
+        assert isinstance(environ, dict)
+        assert environ["NEOVIM_HARNESS_CATALOG"] == str(catalog)
+        assert environ["NEOVIM_HARNESS_CHOICE"] == str(choice)
+        return subprocess.CompletedProcess(command, 3)
+
+    monkeypatch.setattr("neovim_harness.editor.subprocess.run", fake_run)
+    editor = TerminalEditor(tmp_path / "rename.lua", resume)
+    assert editor.pick(catalog, choice) == 3
+
+
 _GIT_LOCATION = (
     "GIT_DIR",
     "GIT_WORK_TREE",
@@ -298,6 +376,22 @@ def test_missing_executable_exits(
         "Neovide executable not found. Is it installed and in your PATH?"
         in caplog.text
     )
+
+
+def test_missing_terminal_executable_exits(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def fake_run(*args: object, **kwargs: object) -> None:
+        raise FileNotFoundError("nvim")
+
+    monkeypatch.setattr("neovim_harness.editor.subprocess.run", fake_run)
+    editor = TerminalEditor(tmp_path / "rename.lua", tmp_path / "resume.lua")
+    with pytest.raises(SystemExit) as caught:
+        editor.open(tmp_path, ["+start"], None, tmp_path / "rename-request")
+    assert caught.value.code == 1
+    assert "The nvim command is not on PATH." in caplog.text
 
 
 def test_missing_session_directory_exits(

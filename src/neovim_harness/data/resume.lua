@@ -157,7 +157,29 @@ local function render_list()
   render_preview()
 end
 
+-- Mappings can run before TextChangedI processes queued filter input.
+local function update_filter()
+  if applying or not vim.api.nvim_buf_is_valid(prompt_buf) then
+    return
+  end
+  local lines = vim.api.nvim_buf_get_lines(prompt_buf, 0, -1, false)
+  local text = lines[1] or ""
+  if #lines > 1 then
+    applying = true
+    vim.api.nvim_buf_set_lines(prompt_buf, 0, -1, false, { text })
+    applying = false
+  end
+  if text == query then
+    return
+  end
+  query = text
+  index = 1
+  apply_filter()
+  render_list()
+end
+
 local function move(delta)
+  update_filter()
   if #filtered == 0 then
     return
   end
@@ -194,6 +216,7 @@ local function write_choice(path, directory)
 end
 
 local function choose()
+  update_filter()
   local entry = filtered[index]
   if entry == nil or entry.directory == nil or entry.directory == "" then
     return
@@ -208,26 +231,6 @@ local function choose()
     return
   end
   quit()
-end
-
-local function on_prompt_changed()
-  if applying then
-    return
-  end
-  local lines = vim.api.nvim_buf_get_lines(prompt_buf, 0, -1, false)
-  local text = lines[1] or ""
-  if #lines > 1 then
-    applying = true
-    vim.api.nvim_buf_set_lines(prompt_buf, 0, -1, false, { text })
-    applying = false
-  end
-  if text == query then
-    return
-  end
-  query = text
-  index = 1
-  apply_filter()
-  render_list()
 end
 
 local function focus_filter()
@@ -288,7 +291,7 @@ local function build()
   vim.wo.winfixheight = true
   vim.api.nvim_win_set_buf(prompt_win, prompt_buf)
   vim.api.nvim_set_current_win(list_win)
-  vim.cmd("botright vsplit")
+  vim.cmd("rightbelow vsplit")
   preview_win = vim.api.nvim_get_current_win()
   vim.api.nvim_win_set_buf(preview_win, preview_buf)
 
@@ -301,11 +304,12 @@ local function build()
   vim.wo[list_win].cursorline = true
   vim.wo[list_win].wrap = false
   vim.wo[preview_win].wrap = true
-  pcall(function()
+  -- Keep a text row in each lower pane after adding the prompt and pane winbars.
+  if vim.fn.exists("+winbar") == 1 and vim.api.nvim_win_get_height(preview_win) >= 3 then
     vim.wo[list_win].winbar = " Sessions"
     vim.wo[preview_win].winbar = " Preview"
     vim.wo[prompt_win].winbar = " Filter    Enter opens    Esc cancels    arrows move"
-  end)
+  end
 
   map_shared(list_buf)
   map_shared(preview_buf)
@@ -323,7 +327,7 @@ local function build()
 
   vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
     buffer = prompt_buf,
-    callback = on_prompt_changed,
+    callback = update_filter,
   })
   vim.api.nvim_create_autocmd("CursorMoved", {
     buffer = list_buf,
@@ -337,6 +341,10 @@ end
 vim.api.nvim_create_autocmd("VimEnter", {
   once = true,
   callback = function()
-    vim.schedule(build)
+    vim.schedule(function()
+      if not pcall(build) then
+        vim.cmd("cq! 1")
+      end
+    end)
   end,
 })

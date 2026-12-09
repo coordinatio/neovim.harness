@@ -2,7 +2,7 @@
 
 Neovim Harness takes text from the Wayland clipboard, opens it in Neovide, and copies the result back when the editor closes. Plain-text sessions copy `text/plain`. Formatted sessions are edited as Markdown and copy styled HTML. An optional Neovim module can also copy a Markdown selection to the clipboard as HTML, or paste clipboard HTML back as Markdown, without opening another editor.
 
-A named session is for work you expect to reopen. It asks for a title, creates an empty directory, initializes a git repository, and does not use the clipboard. Resume lists previous sessions, newest regular-file activity first, with a preview of the latest text files.
+A named session is for work you expect to reopen. It asks for a title, creates an empty directory, initializes a git repository, and does not use the clipboard. Resume lists previous sessions, newest regular-file activity first, with a preview of the latest text files. Both commands use Neovim in the current terminal when standard input and output are terminals. Otherwise they use Neovide.
 
 `-p`, `-m`, `-n`, `-s`, `-r`, `--clipboard-to-markdown`, and `--markdown-to-clipboard` are mutually exclusive. With no flag, the tool starts a new plain-text document. `-v` / `--verbose` turns on debug logging.
 
@@ -16,6 +16,8 @@ A named session is for work you expect to reopen. It asks for a title, creates a
 | `neovim.harness -n` | A new empty Markdown document | formatted HTML |
 | `neovim.harness -s` | A new named directory with a git repository | nothing |
 | `neovim.harness -r` | A previous session, chosen from a list | nothing |
+
+Use `--gui` with `-s` or `-r` to open Neovide from a terminal. Use `--console` to explicitly select terminal Neovim. `--console` requires standard input and output to be terminals. The two flags are mutually exclusive and apply only to named and resumed sessions.
 
 ## Launchers
 
@@ -88,15 +90,17 @@ These are the commands the module runs. They do not open Neovide. Errors go to s
 - `pandoc-cli`
 - `wl-clipboard`
 - `neovide`
-- `neovim` 0.10 or newer, for the optional module
+- `neovim` for terminal sessions and the optional module, which requires Neovim 0.10 or newer
 - `git`
 - `kdialog`
 
 Run the install from a Wayland session so `WAYLAND_DISPLAY` is set.
 
-`:start` comes from your Neovim configuration. `yapt.nvim` is a separate plugin. Neovide's working directory is the session folder, so that plugin can keep its state beside the document.
+Terminal session commands require `nvim`, `git`, and the bundled editor scripts. They can run without a Wayland session.
 
-Inside the editor, `:HarnessRename` asks for a title, saves named buffers, writes the request, and quits. If a modified buffer has no file name, Neovim stays open and asks you to save it in this session before running `:HarnessRename` again. If the write fails, Neovim stays open and no request file is left. If quitting fails, the request is removed. The folder is renamed only after that exit, then Neovide opens again in the new folder. A clipboard file named after the old folder is renamed so its name matches the new folder. A successful rename does not copy anything to the clipboard on that exit or from the editor that opens afterward. The date in the folder name stays; the title after `--` changes. A folder without `.git` gets a repository before the editor returns.
+`:start` comes from your Neovim configuration. `yapt.nvim` is a separate plugin. The editor's working directory is the session folder, so that plugin can keep its state beside the document.
+
+Inside the editor, `:HarnessRename` asks for a title, saves named buffers, writes the request, and quits. If a modified buffer has no file name, Neovim stays open and asks you to save it in this session before running `:HarnessRename` again. If the write fails, Neovim stays open and no request file is left. If quitting fails, the request is removed. After the editor exits, the harness renames the folder and reopens it in the same editor. A clipboard file named after the old folder is renamed so its name matches the new folder. A successful rename does not copy anything to the clipboard on that exit or from the editor that opens afterward. The date in the folder name stays while the title after `--` changes. A folder without `.git` gets a repository before the editor returns.
 
 ## Install
 
@@ -134,4 +138,4 @@ Letters and digits are kept, including Cyrillic. Spaces become `-`. The title is
 
 Set `NEOVIM_HARNESS_SESSIONS` to an absolute path to store sessions somewhere else. A relative value is ignored.
 
-Clipboard sessions are never deleted. A new named session may be removed when git init fails and that directory is empty or contains only `.git`. Open the folder again later and continue a `yapt.nvim` session stored there. Canceling the name dialog or the resume list leaves the disk unchanged.
+Clipboard sessions are never deleted. A new named session may be removed when git init fails and that directory is empty or contains only `.git`. Open the folder again later and continue a `yapt.nvim` session stored there. In the terminal, Ctrl-C or EOF cancels the title prompt, and Esc cancels the resume list.

@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from neovim_harness.assets import AssetPaths, ConversionAssets
+from neovim_harness.assets import AssetPaths, ConversionAssets, EditorAssets
 
 SUCCESS_TEXT = "Neovim Harness environment check passed."
 
@@ -35,6 +35,10 @@ def collect_failures() -> list[RequirementFailure]:
             check_assets,
         )
     )
+
+
+def collect_terminal_failures() -> list[RequirementFailure]:
+    return _collect((check_nvim, check_git, check_editor_assets))
 
 
 def collect_conversion_failures() -> list[RequirementFailure]:
@@ -95,6 +99,15 @@ def check_neovide() -> RequirementFailure | None:
         return RequirementFailure(
             "neovide",
             "The neovide command is not on PATH.\nInstall the neovide package.",
+        )
+    return None
+
+
+def check_nvim() -> RequirementFailure | None:
+    if shutil.which("nvim") is None:
+        return RequirementFailure(
+            "nvim",
+            "The nvim command is not on PATH.\nInstall the neovim package.",
         )
     return None
 
@@ -208,6 +221,19 @@ def check_conversion_assets() -> RequirementFailure | None:
         "Assets",
         "The lua filter and the stylesheet could not be read.\n"
         "Reinstall neovim.harness.",
+    )
+
+
+def check_editor_assets() -> RequirementFailure | None:
+    try:
+        assets = EditorAssets.load()
+        if _readable(assets.rename_lua) and _readable(assets.resume_lua):
+            return None
+    except Exception:
+        pass
+    return RequirementFailure(
+        "Assets",
+        "The editor scripts could not be read.\nReinstall neovim.harness.",
     )
 
 

@@ -22,10 +22,12 @@ from neovim_harness.environment import (
     collect_conversion_failures,
     collect_failures,
     collect_html_to_markdown_failures,
+    collect_terminal_failures,
     format_report,
 )
 
 _NEOVIDE = "The neovide command is not on PATH.\nInstall the neovide package."
+_NVIM = "The nvim command is not on PATH.\nInstall the neovim package."
 _PANDOC = "The pandoc command is not on PATH.\nInstall the pandoc-cli package."
 _GIT = "The git command is not on PATH.\nInstall the git package."
 _KDIALOG = "The kdialog command is not on PATH.\nInstall the kdialog package."
@@ -53,6 +55,7 @@ _CONVERSION_ASSETS = (
     "The lua filter and the stylesheet could not be read.\n"
     "Reinstall neovim.harness."
 )
+_EDITOR_ASSETS = "The editor scripts could not be read.\nReinstall neovim.harness."
 
 _SHAPE = """\
 Neovim Harness could not find everything it needs.
@@ -258,6 +261,55 @@ def test_collect_failures_is_empty_when_requirements_are_met(
         classmethod(lambda cls: Paths()),
     )
     assert collect_failures() == []
+
+
+def test_terminal_check_only_uses_its_own_requirements(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    looked_up: list[str] = []
+
+    def which(command: str) -> str | None:
+        looked_up.append(command)
+        return f"/usr/bin/{command}" if command in {"nvim", "git"} else None
+
+    def refuse(cls: object) -> None:
+        raise AssertionError("conversion assets were used")
+
+    monkeypatch.setattr("neovim_harness.environment.shutil.which", which)
+    monkeypatch.setattr(
+        "neovim_harness.environment.ConversionAssets.load",
+        classmethod(refuse),
+    )
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    for name in ("lxml", "premailer", "cssutils"):
+        monkeypatch.setitem(sys.modules, name, None)
+
+    assert collect_terminal_failures() == []
+    assert looked_up == ["nvim", "git"]
+
+
+def test_terminal_check_reports_missing_commands_and_script(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    rename = tmp_path / "rename.lua"
+    rename.write_text("lua", encoding="utf-8")
+
+    class Paths:
+        rename_lua = rename
+        resume_lua = tmp_path / "resume.lua"
+
+    monkeypatch.setattr("neovim_harness.environment.shutil.which", lambda command: None)
+    monkeypatch.setattr(
+        "neovim_harness.environment.EditorAssets.load",
+        classmethod(lambda cls: Paths()),
+    )
+
+    assert collect_terminal_failures() == [
+        RequirementFailure("nvim", _NVIM),
+        RequirementFailure("git", _GIT),
+        RequirementFailure("Assets", _EDITOR_ASSETS),
+    ]
 
 
 def test_conversion_assets_message_when_unreadable(
