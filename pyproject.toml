@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "neovim.harness"
-version = "0.4.0"
-description = "Edit Wayland clipboard text in Neovide, convert it from Neovim, or start and resume a named session."
+version = "0.5.0"
+description = "Edit the Wayland clipboard in Neovide and manage sessions in terminal Neovim or Neovide."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
