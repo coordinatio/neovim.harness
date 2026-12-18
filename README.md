@@ -1,48 +1,134 @@
 # Neovim Harness
 
-![A grinning rider in glasses and a windswept ushanka rides a jet engine bearing the Neovim logo through the clouds.](docs/images/harness-comic.webp)
+**Edit Markdown in Neovim. Paste rich text.**
 
-Neovim Harness takes text from the Wayland clipboard, opens it in Neovide, and copies the result back when the editor closes. Plain-text sessions copy `text/plain`. Formatted sessions are edited as Markdown and copy styled HTML. An optional Neovim module can also copy a Markdown selection to the clipboard as HTML, or paste clipboard HTML back as Markdown, without opening another editor.
+Copy formatted text from your browser. Run `neovim.harness -m` to edit it as Markdown in Neovide. Save, quit and paste it into an email with the links, lists and bold text intact.
 
-A named session is for work you expect to reopen. It asks for a title, creates an empty directory, initializes a git repository, and does not use the clipboard. Resume lists previous sessions, newest regular-file activity first, with a preview of the latest text files. Both commands use Neovim in the current terminal when standard input and output are terminals. Otherwise they use Neovide.
+Neovim Harness uses the Wayland clipboard and keeps your drafts on disk. Come back tomorrow with `neovim.harness -r`.
 
-`-p`, `-m`, `-n`, `-s`, `-r`, `--clipboard-to-markdown`, and `--markdown-to-clipboard` are mutually exclusive. With no flag, the tool starts a new plain-text document. `-v` / `--verbose` turns on debug logging.
+[Install on Arch Linux](#install-on-arch-linux) · [Try it on this README](#try-it-on-this-readme) · [Use it inside Neovim](#use-it-inside-neovim) · [Resume a draft](#resume-a-draft)
 
-## Commands
+![A rider in a windswept ushanka flies a Neovim jet engine through the clouds.](docs/images/harness-comic.webp)
 
-| Command | What you edit | Clipboard after exit |
-|---|---|---|
-| `neovim.harness` | A new empty document | plain text |
-| `neovim.harness -p` | Plain text already on the clipboard | plain text |
-| `neovim.harness -m` | Formatted HTML from the clipboard, converted to Markdown | formatted HTML |
-| `neovim.harness -n` | A new empty Markdown document | formatted HTML |
-| `neovim.harness -s` | A new named directory with a git repository | nothing |
-| `neovim.harness -r` | A previous session, chosen from a list | nothing |
+## Try it on this README
 
-Use `--gui` with `-s` or `-r` to open Neovide from a terminal. Use `--console` to explicitly select terminal Neovim. `--console` requires standard input and output to be terminals. The two flags are mutually exclusive and apply only to named and resumed sessions.
+![A draft opens in Neovide as Markdown. One substitution changes both occurrences of Friday to Monday. Pasting the result preserves the list, link and bold text.](docs/images/clipboard-demo.webp)
 
-## Launchers
+[Watch the 15-second screencast as an MP4](docs/images/clipboard-demo.mp4) · Recorded in Neovide and a local email draft form in Chromium.
 
-These desktop entries are installed for KRunner and other application launchers. Bind any of them under System Settings → Shortcuts.
+The team demo just moved to Monday. Update the invitation below with one Vim command.
 
-| Name | Command |
-|---|---|
-| Neovim Harness: New Plain Text | `neovim.harness` |
-| Neovim Harness: Edit Plain Text | `neovim.harness -p` |
-| Neovim Harness: New Formatted Text | `neovim.harness -n` |
-| Neovim Harness: Edit Formatted Text | `neovim.harness -m` |
-| Neovim Harness: New Session | `neovim.harness -s` |
-| Neovim Harness: Resume Session | `neovim.harness -r` |
+---
 
-## Neovim
+Hi team, we’re showing off Neovim Harness on **Friday afternoon**.
 
-The Arch package installs an optional module on Neovim's runtime path. It does not change `p`. Enable it from your configuration:
+- Pick a feature from the [project README](https://github.com/coordinatio/neovim.harness#readme).
+- Send me your example by **Friday morning**.
+
+---
+
+1. After [installation](#install-on-arch-linux), copy the invitation between the two lines in your browser.
+2. Type `neovim.harness -m` in a terminal. Copying the command would replace the invitation on your clipboard.
+3. In Neovide, run `:%s/Friday/Monday/g` and then `:wq`.
+4. Paste into a rich-text email. Both dates should now say **Monday**, with the bold text, bullet points and clickable link intact.
+
+Pandoc converts clipboard HTML to Markdown and builds fresh HTML using the [bundled stylesheet](src/neovim_harness/data/github-pandoc.css). The destination app decides which styles to keep.
+
+> [!NOTE]
+> Clipboard drafts stay on disk under `~/.neovim.harness/sessions/` until you remove them. Quitting without saving still puts the last saved version on the clipboard.
+
+## Install on Arch Linux
+
+Run these commands in a Wayland terminal with the Arch build tools installed. Make sure `python-premailer` and `python-cssutils` are available to the build first.
+
+```sh
+git clone https://github.com/coordinatio/neovim.harness.git
+cd neovim.harness/packaging/arch
+makepkg -si
+neovim.harness --check-environment
+```
+
+The package includes the CLI, six desktop launchers and the optional Neovim module. On KDE Plasma, open **System Settings → Shortcuts** and bind **Neovim Harness: Edit Formatted Text** to a key. Now you can copy text, press your shortcut, edit and paste.
+
+**Check your Neovim config.** New documents, named sessions and resumed sessions run `:start`. Both formatted modes run `:colorscheme retrobox`. Harness expects these commands to work in your setup. The environment check skips them.
+
+<details>
+<summary>Dependencies and running from a checkout</summary>
+
+The [Arch package](packaging/arch/PKGBUILD) uses Python 3.11+, `python-lxml`, `python-premailer`, `python-cssutils`, `pandoc-cli`, `wl-clipboard`, `neovide`, `neovim`, `git` and `kdialog`. The build runs the tests and checks your Wayland environment.
+
+From the repository root, install the CLI in a Python virtual environment with `python -m pip install -e .`. Install the external programs separately. Run `neovim.harness --check-environment` for a full report.
+
+Terminal sessions work without Wayland. They check for `nvim`, Git and the bundled editor scripts.
+
+</details>
+
+## Choose a command
+
+Search for **Neovim Harness** in KRunner or use the commands below.
+
+| Launcher | Command | What opens | Clipboard on exit |
+| --- | --- | --- | --- |
+| Edit Formatted Text | `neovim.harness -m` | Clipboard HTML as Markdown | Styled HTML |
+| New Formatted Text | `neovim.harness -n` | Blank Markdown document | Styled HTML |
+| Edit Plain Text | `neovim.harness -p` | Clipboard text | Plain text |
+| New Plain Text | `neovim.harness` | Blank document | Plain text |
+| New Session | `neovim.harness -s` | Empty Git repository | Unchanged |
+| Resume Session | `neovim.harness -r` | Session picker | Unchanged |
+
+Choose one mode per invocation. Add `-v` or `--verbose` for debug logs.
+
+**Getting an empty document with `-m`?** The source app needs to put `text/html` on the clipboard. For plain text, copy the source again and use `-p`. Formatted modes write only `text/html`, so paste into an app that accepts HTML. Plain modes write only `text/plain`.
+
+## Resume a draft
+
+Run `neovim.harness -r` to find yesterday’s clipboard draft or a named session. The picker shows recent activity first and previews up to three text files. Type to filter, press Enter to open or Esc to cancel. **Resuming leaves your current clipboard alone.**
+
+If a quick edit grows into a project, run `:HarnessRename` inside the editor and give it a title. Harness saves your files, renames the directory, initializes Git if needed and reopens the session in the same editor. A successful rename stops clipboard updates for both the original and reopened session.
+
+To start a project from scratch, use `neovim.harness -s` and enter a title. You get an empty Git repository on `main`. The editor starts in that directory.
+
+<details>
+<summary>Editor choice, session files and rename behavior</summary>
+
+`-s` (`--session`) and `-r` (`--resume`) use terminal Neovim when both stdin and stdout are terminals. Otherwise they use Neovide. Use `--gui` to force Neovide or `--console` to require a terminal on both streams. Ctrl-C or EOF cancels the terminal title prompt.
+
+Set `NEOVIM_HARNESS_SESSIONS` to an absolute path to change the session root. Relative paths are ignored. The default layout looks like this.
+
+```text
+~/.neovim.harness/sessions/
+├── doc-260310140000/
+│   └── doc-260310140000.md
+└── doc-260310150000--Release-notes/
+```
+
+Clipboard files have permissions `0600`. Titles keep letters and digits, including Cyrillic. Spaces become hyphens. Titles are limited to 80 characters and 200 UTF-8 bytes. Name collisions add `-2`, `-3` and so on.
+
+The picker sorts sessions by the most recently modified regular file and previews the first 10 lines of up to three recent text files. Searching for `release notes` matches `release-notes`. Repeated hyphens count as one. Spaces and hyphens alone show all sessions.
+
+Save modified unnamed buffers before running `:HarnessRename`. If the rename request cannot be written or the editor cannot quit, the editor stays open. The rename keeps the timestamp and updates the matching clipboard filename. A failed Git initialization can remove a newly created named directory if it is empty or contains only `.git`.
+
+The session folder is the working directory, so a separately installed plugin such as `yapt.nvim` can keep its state alongside your files.
+
+</details>
+
+## Use it inside Neovim
+
+Already writing in Neovim? With the Arch package and Neovim 0.10 or newer, add this to your config.
 
 ```lua
 require("neovim_harness").setup()
 ```
 
-Neovim 0.10 or newer is required. On an older version, `setup()` shows an error and does not create commands.
+| Action | Mapping | Command |
+| --- | --- | --- |
+| Copy selected Markdown as styled HTML | Visual `<leader>mh` | `:HarnessCopyHtml` |
+| Insert clipboard HTML as Markdown or replace a selection | Normal or Visual `<leader>mp` | `:HarnessPasteMarkdown` |
+
+The module runs conversions in the background without opening Neovide. Your usual `p` binding stays intact. Undo a paste with a single `u`.
+
+<details>
+<summary>Custom mappings and module lookup errors</summary>
 
 ```lua
 require("neovim_harness").setup({
@@ -54,90 +140,46 @@ require("neovim_harness").setup({
 })
 ```
 
-Set a mapping to `false` to leave it unset. The commands are created either way. Calling `setup()` again replaces the previous commands and mappings.
+Set either mapping to `false` to keep just the command for that action. Calling `setup()` again replaces previous mappings and commands.
 
-`lazy.nvim` rebuilds `'runtimepath'` and drops the directory the package installs into, so `require("neovim_harness")` reports `module 'neovim_harness' not found` there. Append that directory before `setup()`:
+If `lazy.nvim` or another configuration resets your runtime path and you see `module 'neovim_harness' not found`, add the installed module directory before calling `setup()`.
 
 ```lua
 vim.opt.runtimepath:append("/usr/share/nvim/site/pack/neovim-harness/start/neovim-harness")
 require("neovim_harness").setup()
 ```
 
-Any configuration that reports `module 'neovim_harness' not found` needs that same `runtimepath:append(...)` line. The error says only that no directory on `'runtimepath'` holds `lua/neovim_harness/init.lua`, so the cause does not matter: a plugin manager that rebuilds `'runtimepath'` the way `lazy.nvim` does, or a configuration that assigns `'runtimepath'` instead of appending to it.
+For a source checkout, use `<checkout>/share/nvim/site/pack/neovim-harness/start/neovim-harness` instead. The CLI must also be on Neovim’s PATH or configured with the `command` option.
 
-From a git checkout, append `<checkout>/share/nvim/site/pack/neovim-harness/start/neovim-harness` instead, where `<checkout>` is the root of the clone. Both paths follow Neovim's `pack/<package>/start/<plugin>` layout, which the Arch package installs under `/usr/share/nvim/site` unchanged.
+</details>
 
-| Action | Command | Mapping |
-|---|---|---|
-| Copy the visual selection to the clipboard as HTML | `:HarnessCopyHtml` | `<leader>mh` in visual mode |
-| Paste clipboard HTML as Markdown | `:HarnessPasteMarkdown` | `<leader>mp` in normal and visual mode |
+<details>
+<summary>Selections, ranges and background jobs</summary>
 
-Characterwise and linewise selections are supported in Visual and Select mode, including combining characters, emoji, exclusive `'selection'`, and `'virtualedit'` columns. A selection that reaches the end of a line replaces the line break the highlight covers. A blockwise selection shows an error and does not start a conversion. Copy reads the selection before the converter runs and does not change the buffer. Copying an empty or blank selection shows an error and leaves the clipboard alone. `:2HarnessCopyHtml` copies that whole line. A range on different lines does not reuse the last visual selection. Paste in normal mode inserts the Markdown after the cursor and leaves the cursor where `p` does: on the last character of a single inserted line, and on the first inserted character when the result spans lines. Paste in visual mode replaces the selection. An empty Markdown result leaves a visual selection unchanged. That insertion is one undo step.
+Characterwise and linewise selections work in Visual and Select mode. Blockwise selections are unsupported. The module handles combining characters, emoji, exclusive selection and virtual columns. A replacement includes any line break covered by the highlight.
 
-The converter runs in the background. A newer copy or paste cancels the one still running, and the cancelled result is ignored. If the buffer changes before the result comes back, the result is discarded. A missing `text/html` clipboard value, a Pandoc failure, any other non-zero exit, or a missing `neovim.harness` command shows an error and leaves the buffer unchanged.
+Copy leaves the buffer alone. A blank selection leaves the clipboard unchanged. `:2HarnessCopyHtml` copies all of line 2. A two-address range uses the last visual selection when its line numbers match and otherwise uses whole lines.
 
-These are the commands the module runs. They do not open Neovide. Errors go to standard error, and a successful copy leaves standard output empty.
+Normal-mode paste inserts after the cursor and positions it like `p`. Visual paste replaces the selection. An empty result leaves the selection intact.
 
-| Command | Effect |
-|---|---|
-| `neovim.harness --clipboard-to-markdown` | Read `text/html` and write Markdown to standard output |
-| `neovim.harness --markdown-to-clipboard` | Read UTF-8 Markdown from standard input and copy `text/html` |
+A new request cancels a pending conversion. If the buffer changes during a paste, the result is discarded. Missing clipboard HTML, a missing helper or a conversion failure produces an error and leaves the buffer unchanged.
 
-## Requirements
+</details>
 
-- Python
-- `python-lxml`
-- `python-premailer` (not in the official repositories)
-- `python-cssutils` (not in the official repositories)
-- `pandoc-cli`
-- `wl-clipboard`
-- `neovide`
-- `neovim` for terminal sessions and the optional module, which requires Neovim 0.10 or newer
-- `git`
-- `kdialog`
+## Use it in a shell
 
-Run the install from a Wayland session so `WAYLAND_DISPLAY` is set.
-
-Terminal session commands require `nvim`, `git`, and the bundled editor scripts. They can run without a Wayland session.
-
-`:start` comes from your Neovim configuration. `yapt.nvim` is a separate plugin. The editor's working directory is the session folder, so that plugin can keep its state beside the document.
-
-Inside the editor, `:HarnessRename` asks for a title, saves named buffers, writes the request, and quits. If a modified buffer has no file name, Neovim stays open and asks you to save it in this session before running `:HarnessRename` again. If the write fails, Neovim stays open and no request file is left. If quitting fails, the request is removed. After the editor exits, the harness renames the folder and reopens it in the same editor. A clipboard file named after the old folder is renamed so its name matches the new folder. A successful rename does not copy anything to the clipboard on that exit or from the editor that opens afterward. The date in the folder name stays while the title after `--` changes. A folder without `.git` gets a repository before the editor returns.
-
-## Install
-
-From a Wayland terminal:
+The same two helpers work in pipelines without opening an editor or creating session files.
 
 ```sh
-cd packaging/arch && makepkg -si
+# Save formatted clipboard content as Markdown
+neovim.harness --clipboard-to-markdown > draft.md
+
+# Copy a UTF-8 Markdown file as styled HTML
+neovim.harness --markdown-to-clipboard < draft.md
 ```
 
-Installation runs the environment checks. If something required is missing, the check prints what to change and the build stops.
+The first command reads `text/html` and writes Markdown to stdout. The second writes `text/html` to the clipboard and keeps stdout empty. Both send diagnostics to stderr and exit with status 1 on conversion or clipboard errors.
 
-Check again any time:
+## License
 
-```sh
-neovim.harness --check-environment
-```
-
-When every requirement is met, that command prints `Neovim Harness environment check passed.`
-
-## Sessions
-
-Clipboard documents are stored under `~/.neovim.harness/sessions/`:
-
-```text
-~/.neovim.harness/sessions/doc-YYMMDDHHMMSS/doc-YYMMDDHHMMSS.md
-```
-
-A named session has no document file. The title is part of the directory name, after the date:
-
-```text
-~/.neovim.harness/sessions/doc-YYMMDDHHMMSS--Fix-login/
-```
-
-Letters and digits are kept, including Cyrillic. Spaces become `-`. The title is at most 80 characters and 200 UTF-8 bytes. If that directory already exists, the name gains a `-2`, `-3`, … suffix. A clipboard file is mode `0600` and its name matches its directory. Resume sorts by the newest file inside each session and shows the first 10 lines of up to three newest text files. In the resume filter, a space matches a hyphen and repeated hyphens count as one. A query that is only spaces or hyphens shows every session.
-
-Set `NEOVIM_HARNESS_SESSIONS` to an absolute path to store sessions somewhere else. A relative value is ignored.
-
-Clipboard sessions are never deleted. A new named session may be removed when git init fails and that directory is empty or contains only `.git`. Open the folder again later and continue a `yapt.nvim` session stored there. In the terminal, Ctrl-C or EOF cancels the title prompt, and Esc cancels the resume list.
+[MIT](LICENSE)
