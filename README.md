@@ -1,9 +1,6 @@
 # Neovim Harness
 
-<picture>
-  <source media="(max-width: 600px)" srcset="docs/images/harness-badge.webp">
-  <img src="docs/images/harness-comic.webp" alt="A grinning rider in glasses and a windswept ushanka rides a jet engine bearing the Neovim logo through the clouds.">
-</picture>
+![A grinning rider in glasses and a windswept ushanka rides a jet engine bearing the Neovim logo through the clouds.](docs/images/harness-comic.webp)
 
 Neovim Harness takes text from the Wayland clipboard, opens it in Neovide, and copies the result back when the editor closes. Plain-text sessions copy `text/plain`. Formatted sessions are edited as Markdown and copy styled HTML. An optional Neovim module can also copy a Markdown selection to the clipboard as HTML, or paste clipboard HTML back as Markdown, without opening another editor.
 
